@@ -1,0 +1,120 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: raptyra-csi-node
+  namespace: kube-system
+  labels:
+    app: raptyra-csi-node
+spec:
+  selector:
+    matchLabels:
+      app: raptyra-csi-node
+  template:
+    metadata:
+      labels:
+        app: raptyra-csi-node
+    spec:
+      serviceAccountName: raptyra-csi-node
+      hostNetwork: true
+      hostPID: true
+      containers:
+        # -- Raptyra CSI driver (node mode) --
+        - name: raptyra-csi
+          image: docker.io/library/raptyra-csi:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--endpoint=unix:///csi/csi.sock"
+            - "--node-id=$(NODE_NAME)"
+            - "--api=$(API_ENDPOINT)"
+            - "--api-user=$(API_USERNAME)"
+            - "--api-password=$(API_PASSWORD)"
+            - "--nvme-target-ip=$(NVME_TARGET_IP)"
+            - "--nvme-target-port=$(NVME_TARGET_PORT)"
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: API_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: raptyra-csi-secret
+                  key: api-endpoint
+            - name: API_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: raptyra-csi-secret
+                  key: api-username
+            - name: API_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: raptyra-csi-secret
+                  key: api-password
+            - name: NVME_TARGET_IP
+              valueFrom:
+                secretKeyRef:
+                  name: raptyra-csi-secret
+                  key: nvme-target-ip
+            - name: NVME_TARGET_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: raptyra-csi-secret
+                  key: nvme-target-port
+            # docs/706 — the cluster's admin CA (`raptyra admin ca`), which an https:// api-endpoint's certificate is
+            # checked against; optional, for an http:// one.
+            - name: RAPTYRA_API_CA
+              valueFrom:
+                secretKeyRef:
+                  name: raptyra-csi-secret
+                  key: api-ca
+                  optional: true
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+            - name: kubelet-dir
+              mountPath: /var/lib/kubelet
+              mountPropagation: Bidirectional
+            - name: dev
+              mountPath: /dev
+            - name: sys
+              mountPath: /sys
+            - name: host
+              mountPath: /host
+              mountPropagation: Bidirectional
+
+        # -- CSI node-driver-registrar sidecar --
+        - name: node-driver-registrar
+          image: registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.10.0
+          args:
+            - "--csi-address=/csi/csi.sock"
+            - "--kubelet-registration-path=/var/lib/kubelet/plugins/raptyra.csi.driver/csi.sock"
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+            - name: registration-dir
+              mountPath: /registration
+
+      volumes:
+        - name: socket-dir
+          hostPath:
+            path: /var/lib/kubelet/plugins/raptyra.csi.driver
+            type: DirectoryOrCreate
+        - name: kubelet-dir
+          hostPath:
+            path: /var/lib/kubelet
+            type: Directory
+        - name: registration-dir
+          hostPath:
+            path: /var/lib/kubelet/plugins_registry
+            type: Directory
+        - name: dev
+          hostPath:
+            path: /dev
+        - name: sys
+          hostPath:
+            path: /sys
+        - name: host
+          hostPath:
+            path: /

@@ -1,0 +1,108 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: raptyra-csi-controller
+  namespace: kube-system
+  labels:
+    app: raptyra-csi-controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: raptyra-csi-controller
+  template:
+    metadata:
+      labels:
+        app: raptyra-csi-controller
+    spec:
+      serviceAccountName: raptyra-csi-controller
+      containers:
+        # -- Raptyra CSI driver (controller mode) --
+        - name: raptyra-csi
+          image: docker.io/library/raptyra-csi:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--endpoint=unix:///csi/csi.sock"
+            - "--api=$(API_ENDPOINT)"
+            - "--api-user=$(API_USERNAME)"
+            - "--api-password=$(API_PASSWORD)"
+            - "--nvme-target-ip=$(NVME_TARGET_IP)"
+            - "--nvme-target-port=$(NVME_TARGET_PORT)"
+          env:
+            - name: API_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: raptyra-csi-secret
+                  key: api-endpoint
+            - name: API_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: raptyra-csi-secret
+                  key: api-username
+            - name: API_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: raptyra-csi-secret
+                  key: api-password
+            - name: NVME_TARGET_IP
+              valueFrom:
+                secretKeyRef:
+                  name: raptyra-csi-secret
+                  key: nvme-target-ip
+            - name: NVME_TARGET_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: raptyra-csi-secret
+                  key: nvme-target-port
+            # docs/706 — the cluster's admin CA (`raptyra admin ca`), which an https:// api-endpoint's certificate is
+            # checked against; optional, for an http:// one.
+            - name: RAPTYRA_API_CA
+              valueFrom:
+                secretKeyRef:
+                  name: raptyra-csi-secret
+                  key: api-ca
+                  optional: true
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+
+        # -- CSI provisioner sidecar --
+        - name: csi-provisioner
+          image: registry.k8s.io/sig-storage/csi-provisioner:v4.0.0
+          args:
+            - "--csi-address=/csi/csi.sock"
+            - "--feature-gates=Topology=true"
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+
+        # -- CSI attacher sidecar --
+        - name: csi-attacher
+          image: registry.k8s.io/sig-storage/csi-attacher:v4.5.0
+          args:
+            - "--csi-address=/csi/csi.sock"
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+
+        # -- CSI resizer sidecar --
+        - name: csi-resizer
+          image: registry.k8s.io/sig-storage/csi-resizer:v1.10.0
+          args:
+            - "--csi-address=/csi/csi.sock"
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+
+        # -- CSI snapshotter sidecar --
+        - name: csi-snapshotter
+          image: registry.k8s.io/sig-storage/csi-snapshotter:v7.0.1
+          args:
+            - "--csi-address=/csi/csi.sock"
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+
+      volumes:
+        - name: socket-dir
+          emptyDir: {}

@@ -1,0 +1,26 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: raptyra-nvme
+provisioner: raptyra.csi.driver
+parameters:
+  # Replica count (optional — uses cluster default if omitted).
+  replicas: "3"
+  # Compression algorithm: "lz4", "zstd", or omit for no compression.
+  # compression: "lz4"
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+---
+# Example: compressed StorageClass with LZ4.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: raptyra-nvme-lz4
+provisioner: raptyra.csi.driver
+parameters:
+  replicas: "3"
+  compression: "lz4"
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
